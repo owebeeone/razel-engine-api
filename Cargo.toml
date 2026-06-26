@@ -1,0 +1,9 @@
+[package]
+name = "razel-engine-api"
+version = "0.1.0"
+edition = "2021"
+description = "razelv4 engine seam: NodeFunction/DemandContext/ComputeResult/DemandEngine + conformance + mock. SKELETON."
+
+[dependencies]
+razel-core = { path = "../razel-core", version = "0.1.0" }
+# NB: NO razel-os / razel-wire / engine-impl deps. The API depends only on the spine.

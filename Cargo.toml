@@ -3,6 +3,7 @@ name = "razel-engine-api"
 version = "0.1.0"
 edition = "2021"
 description = "razelv4 engine seam: NodeFunction/DemandContext/ComputeResult/DemandEngine + conformance + mock. SKELETON."
+license = "MIT OR Apache-2.0"
 
 [dependencies]
 razel-core = { path = "../razel-core", version = "0.1.0" }

@@ -8,3 +8,11 @@ license = "MIT OR Apache-2.0"
 [dependencies]
 razel-core = { path = "../razel-core", version = "0.1.0" }
 # NB: NO razel-os / razel-wire / engine-impl deps. The API depends only on the spine.
+
+[features]
+# Mutant (G1a red-first evidence, REQ-ENGINE-033): `RewindGraph::new` SKIPS all three structural
+# validations (root ∈ edges, no self-loop, acyclic) and returns `Ok` unconditionally — the fail-open
+# constructor the validating-ctor gate exists to forbid. Turns `reset_rejects_missing_self` /
+# `reset_rejects_self_loop` red (razel-engine re-exports it as a passthrough feature). Never enable in a
+# real build.
+mutant_rewind_unvalidated_ctor = []

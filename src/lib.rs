@@ -75,6 +75,12 @@ impl RewindGraph {
     /// The ONLY constructor. Fails closed with `Error::Invalid` if `root` is not a key in `edges`, if any
     /// node lists itself as a successor (self-loop), or if `edges` contains a cycle.
     pub fn new(root: NodeKey, edges: BTreeMap<NodeKey, BTreeSet<NodeKey>>) -> Result<Self, Error> {
+        if cfg!(feature = "mutant_rewind_unvalidated_ctor") {
+            // MUTANT (REQ-ENGINE-033 red driver): skip ALL THREE validations — the fail-open constructor
+            // the validating-ctor decision (lockdown §4.2 / S2) exists to forbid. `reset_rejects_missing_self`
+            // and `reset_rejects_self_loop` go red under this feature.
+            return Ok(RewindGraph { root, edges });
+        }
         // (1) root ∈ edges
         if !edges.contains_key(&root) {
             return Err(Error::Invalid {
@@ -222,6 +228,38 @@ pub struct NodeVersion {
     pub last_evaluated: u64,
 }
 
+/// Node lifecycle states (REQ-ENGINE-011 — mirrors Skyframe `LifecycleState`, engine.md sketch): the
+/// legal machine is `NotYetEvaluating → … → Done`, with the dirty path
+/// `CheckDependencies → VerifiedClean | NeedsRebuilding → Rebuilding → Done`. The closed set is the
+/// contract's full state machine; a given impl need not exhibit every state (the single-threaded engine
+/// surfaces the subset its store distinguishes) but MUST NOT invent others.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LifecycleState {
+    NotYetEvaluating,
+    CheckDependencies,
+    VerifiedClean,
+    NeedsRebuilding,
+    Rebuilding,
+    Done,
+}
+
+/// The `DemandEngine::inspect` view of one node entry (engine.md:~103 sketch, REQ-ENGINE-010/011):
+/// lifecycle state, two-version bookkeeping, recorded deps/rdeps, and the recorded error (if the node is
+/// in the error state — REQ-ENGINE-032). Observability for conformance/query only — never a value channel.
+///
+/// Deterministic ordering (REQ-ENGINE-023): `deps` groups are in RECORDED (insertion-stable) order — the
+/// order the node declared them on its final compute pass (an impl that does not track group boundaries
+/// reports singleton groups); `rdeps` is in SORTED (ascending `NodeKey`) order.
+#[derive(Clone, Debug)]
+pub struct NodeEntryView {
+    pub state: LifecycleState,
+    pub version: NodeVersion,
+    /// Grouped forward deps (Skyframe dep groups, REQ-ENGINE-030): each inner `Vec` is one group.
+    pub deps: Vec<Vec<NodeKey>>,
+    pub rdeps: Vec<NodeKey>,
+    pub error: Option<Error>,
+}
+
 /// The engine's node-lifecycle observation surface — GENERIC (build-agnostic): it emits `NodeEvent`
 /// (key + phase), never build `ActivityKind`. A `NodeFunction` never sees the sink (REQ-ENGINE-050).
 pub trait ProgressSink: Send + Sync {
@@ -241,8 +279,9 @@ pub trait DemandEngine: Send + Sync {
     /// Observe node lifecycle for all-phase progress (ADR-0007). `&self` (not `&mut`): sinks attach to a
     /// shared engine. A `NodeFunction` never sees the sink.
     fn observe(&self, sink: Arc<dyn ProgressSink>);
-    /// Inspection for conformance/query: lifecycle state, versions, recorded deps/rdeps of a key.
-    fn inspect(&self, key: &NodeKey) -> Option<NodeVersion>;
+    /// Inspection for conformance/query: lifecycle state, versions, recorded deps/rdeps, and error of a
+    /// key (`None` for a key the engine has no entry for). See `NodeEntryView` for the ordering guarantees.
+    fn inspect(&self, key: &NodeKey) -> Option<NodeEntryView>;
 }
 
 // ──────────────── Conformance (the test surface) + reference mock ────────────────
@@ -314,7 +353,7 @@ pub mod conformance {
             EvalReport { outcomes, recomputes, restart_count: 0, epoch: EvaluationVersion(0) }
         }
         fn observe(&self, _sink: Arc<dyn ProgressSink>) {}
-        fn inspect(&self, _key: &NodeKey) -> Option<NodeVersion> { None }
+        fn inspect(&self, _key: &NodeKey) -> Option<NodeEntryView> { None }
     }
 
     /// Interface-level conformance — holds for ANY `DemandEngine`. (G1a incrementality is separate.)

@@ -1,0 +1,10 @@
+# razel-engine-api/BUILD.bazel — razel building its OWN demand-engine API seam (part of razel-daemon's fat
+# closure). Direct dep: razel-core. Single-file crate.
+load("//rules/rust:rust.bzl", "rust_library")
+
+rust_library(
+    name = "razel_engine_api",
+    srcs = ["src/lib.rs"],  # single-file crate (crate root, listed first)
+    deps = ["//razel-core:razel_core"],
+    visibility = ["//visibility:public"],  # consumed cross-package (engine, source, load, package, analysis, action, toolchain, host)
+)
